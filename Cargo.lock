@@ -233,6 +233,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ash"
+version = "0.38.0+1.4.352"
+source = "git+https://github.com/ash-rs/ash?rev=69caaf042f4a570e0a353ad6d5b72878fb0c77fa#69caaf042f4a570e0a353ad6d5b72878fb0c77fa"
+dependencies = [
+ "libloading 0.8.9",
+]
+
+[[package]]
 name = "async-trait"
 version = "0.1.92"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -694,12 +702,15 @@ name = "candle-core"
 version = "0.11.1"
 dependencies = [
  "accelerate-src",
+ "ash",
  "byteorder",
  "candle-kernels",
  "candle-metal-kernels 0.11.1",
+ "candle-vulkan-kernels",
  "cudarc",
  "float8",
  "gemm",
+ "gpu-allocator",
  "half",
  "intel-mkl-src",
  "libc",
@@ -716,6 +727,7 @@ dependencies = [
  "safetensors",
  "thiserror 2.0.18",
  "tokenizers 0.23.2",
+ "tracing",
  "yoke",
  "zerocopy",
  "zip",
@@ -788,6 +800,20 @@ dependencies = [
  "safetensors",
  "serde",
  "thiserror 2.0.18",
+]
+
+[[package]]
+name = "candle-vulkan-kernels"
+version = "0.11.1"
+dependencies = [
+ "ash",
+ "bytemuck",
+ "gpu-allocator",
+ "half",
+ "parking_lot",
+ "shader-slang-dev",
+ "thiserror 2.0.18",
+ "tracing",
 ]
 
 [[package]]
@@ -2665,6 +2691,17 @@ dependencies = [
  "log",
  "regex-automata",
  "regex-syntax",
+]
+
+[[package]]
+name = "gpu-allocator"
+version = "0.28.0"
+source = "git+https://github.com/amejia1/gpu-allocator?rev=d43dc462b4a4754fd379ef8b517c8b7edf5f825d#d43dc462b4a4754fd379ef8b517c8b7edf5f825d"
+dependencies = [
+ "ash",
+ "log",
+ "presser",
+ "thiserror 2.0.18",
 ]
 
 [[package]]
@@ -5073,6 +5110,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
 
 [[package]]
+name = "presser"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e8cf8e6a8aa66ce33f63993ffc4ea4271eb5b0530a9002db8455ea6050c77bfa"
+
+[[package]]
 name = "prettyplease"
 version = "0.2.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6474,6 +6517,67 @@ dependencies = [
  "cpufeatures 0.3.1",
  "digest 0.11.3",
 ]
+
+[[package]]
+name = "shader-slang-dev"
+version = "1.0.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d661c8f20c6f3f35bfd94365caddb8f08ffcc876b8c6e1cd085c21694906b152"
+dependencies = [
+ "shader-slang-src",
+]
+
+[[package]]
+name = "shader-slang-src"
+version = "1.0.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7c8140331393260d9c2e8b781b7099c6f2c0d878e08e04241a2c422184d92656"
+dependencies = [
+ "cmake",
+ "shader-slang-src-core-001",
+ "shader-slang-src-core-002",
+ "shader-slang-src-external-001",
+ "shader-slang-src-external-002",
+ "shader-slang-src-external-003",
+ "shader-slang-src-external-004",
+ "tar",
+]
+
+[[package]]
+name = "shader-slang-src-core-001"
+version = "1.0.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "321e5f24f4fc525db2ec27ea798cce99cbf7808fc8963905d5e9968e0fe39c98"
+
+[[package]]
+name = "shader-slang-src-core-002"
+version = "1.0.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cba6d6ef06f3ee8fc9f9d268873c0d1a976a500f033d49646e675403cb70411d"
+
+[[package]]
+name = "shader-slang-src-external-001"
+version = "1.0.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "512b21b624cb68996d7aa1cfaa0f29769d66a4c0d3765658d83e6ca5a6ac029b"
+
+[[package]]
+name = "shader-slang-src-external-002"
+version = "1.0.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b02811809c804e2a4c4074be26a78ecbe75efaef46373a44faff58a3f3cc4a1e"
+
+[[package]]
+name = "shader-slang-src-external-003"
+version = "1.0.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5977eba4bc7e0c031ed07db398f367c0b3a96d6d8591fccb8e76a3f45c1e860f"
+
+[[package]]
+name = "shader-slang-src-external-004"
+version = "1.0.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "62ad65429203bf2740c1571d0f6c57c52151ed579ae6ef4b70e25682448a5803"
 
 [[package]]
 name = "sharded-slab"

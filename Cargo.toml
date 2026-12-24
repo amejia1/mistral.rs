@@ -234,6 +234,13 @@ mistralrs-sandbox = { path = "mistralrs-sandbox", version = "0.10.0" }
 [patch.crates-io]
 candle-core = { path = "../candle/candle-core" }
 candle-nn = { path = "../candle/candle-nn" }
+# The gpu-allocator fork used by candle's vulkan stack calls ash's pnext
+# `push` helper, which only exists on this ash git rev. candle's own workspace
+# pins ash via its [patch.crates-io], but patches are workspace-scoped and do
+# not apply when candle-core is consumed as a patch from here, so gpu-allocator's
+# crates.io ash would otherwise resolve to a rev without `push`. Mirror candle's
+# pin. Inert unless the vulkan feature is on (nothing depends on ash otherwise).
+ash = { git = "https://github.com/ash-rs/ash", rev = "69caaf042f4a570e0a353ad6d5b72878fb0c77fa" }
 
 [profile.release-with-debug]
 inherits = "release"

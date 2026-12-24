@@ -239,10 +239,16 @@ impl MemoryUsage {
             Device::Metal(_) => {
                 candle_core::bail!("Cannot query memory for Metal device")
             }
-            // The Vulkan memory query (candle's VulkanDevice::memory_usage)
-            // requires candle's vulkan feature, which is not wired into
-            // mistral.rs yet; reject explicitly for now and wire it when the
-            // feature lands.
+            #[cfg(feature = "vulkan")]
+            Device::Vulkan(dev) => {
+                // candle's VulkanDevice::memory_usage (P0.1): (total, free)
+                // over the device-local memory heaps, free = total minus the
+                // bytes the allocator has checked out. Memory held by other
+                // processes on the device is not accounted for.
+                let (total, free) = dev.memory_usage();
+                Ok(DeviceMemory::Discrete { total, free })
+            }
+            #[cfg(not(feature = "vulkan"))]
             Device::Vulkan(_) => {
                 candle_core::bail!("Cannot query memory for Vulkan device")
             }

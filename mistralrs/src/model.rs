@@ -13,18 +13,33 @@ use crate::{EmbeddingRequest, EmbeddingRequestBuilder, RequestLike, TextMessages
 // Re-export for convenience
 pub use mistralrs_core::{AddModelConfig, ModelStatus, Pipeline, SchedulerConfig};
 
-/// Gets the best device, cpu, cuda if compiled with CUDA, or Metal
+/// Gets the best device: Metal (if compiled with it), else CUDA (if compiled
+/// with it and available at runtime), else Vulkan (if compiled with it and
+/// available), else CPU.
 pub fn best_device(force_cpu: bool) -> Result<Device> {
     if force_cpu {
         return Ok(Device::Cpu);
     }
-    #[cfg(not(feature = "metal"))]
-    {
-        Device::cuda_if_available(0)
-    }
     #[cfg(feature = "metal")]
     {
         Device::new_metal(0)
+    }
+    // The candle `*_if_available` helpers return `Ok(Cpu)` (not an error) when
+    // the runtime lacks the backend, so backends are selected by feature gate
+    // rather than an `or_else` chain: a build without the `cuda` feature cfg's
+    // the CUDA arm out entirely and falls through to Vulkan. The four cfg arms
+    // below are mutually exclusive and exhaustive.
+    #[cfg(all(not(feature = "metal"), feature = "cuda"))]
+    {
+        Device::cuda_if_available(0)
+    }
+    #[cfg(all(not(feature = "metal"), not(feature = "cuda"), feature = "vulkan"))]
+    {
+        Device::vulkan_if_available(0)
+    }
+    #[cfg(all(not(feature = "metal"), not(feature = "cuda"), not(feature = "vulkan")))]
+    {
+        Ok(Device::Cpu)
     }
 }
 
