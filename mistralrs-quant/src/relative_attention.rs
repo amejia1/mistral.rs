@@ -103,6 +103,9 @@ impl PagedRelativeSinkDecode<'_> {
         let key_cache_rank = match self.query.device() {
             Device::Cuda(_) => CUDA_KEY_CACHE_RANK,
             Device::Metal(_) => METAL_KEY_CACHE_RANK,
+            // No fused paged-decode kernel for Vulkan yet: gather the cache
+            // and attend densely.
+            Device::Vulkan(_) => return false,
             Device::Cpu => return false,
         };
         matches!(dtype, DType::F32 | DType::F16 | DType::BF16)

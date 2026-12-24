@@ -350,6 +350,12 @@ fn convert_dummy(view: &st::TensorView<'_>, device: &Device) -> Result<Tensor> {
         Device::Metal(_) => {
             return Err(Error::Msg("Metal support not compiled".to_string()));
         }
+        // MX dummy dtypes have no Vulkan storage path yet (the vulkan feature
+        // is not wired into mistral.rs); reject explicitly, like the
+        // not-compiled Cuda/Metal arms above.
+        Device::Vulkan(_) => {
+            return Err(Error::Msg("Vulkan support not compiled".to_string()));
+        }
     };
 
     Ok(Tensor::from((storage, shape)))

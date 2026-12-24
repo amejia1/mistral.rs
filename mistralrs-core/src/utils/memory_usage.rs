@@ -239,6 +239,13 @@ impl MemoryUsage {
             Device::Metal(_) => {
                 candle_core::bail!("Cannot query memory for Metal device")
             }
+            // The Vulkan memory query (candle's VulkanDevice::memory_usage)
+            // requires candle's vulkan feature, which is not wired into
+            // mistral.rs yet; reject explicitly for now and wire it when the
+            // feature lands.
+            Device::Vulkan(_) => {
+                candle_core::bail!("Cannot query memory for Vulkan device")
+            }
         }
     }
 

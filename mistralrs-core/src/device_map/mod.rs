@@ -287,6 +287,8 @@ fn mapped_device_for_ordinal(
             }),
         DeviceLocation::Metal { gpu_id } if gpu_id == ordinal => Ok(device.clone()),
         DeviceLocation::Metal { .. } => Device::new_metal(ordinal),
+        DeviceLocation::Vulkan { gpu_id } if gpu_id == ordinal => Ok(device.clone()),
+        DeviceLocation::Vulkan { .. } => Device::new_vulkan(ordinal),
     }
 }
 
@@ -295,6 +297,7 @@ fn device_ordinal(device: &Device) -> usize {
         DeviceLocation::Cpu => 0,
         DeviceLocation::Cuda { gpu_id } => gpu_id,
         DeviceLocation::Metal { gpu_id } => gpu_id,
+        DeviceLocation::Vulkan { gpu_id } => gpu_id,
     }
 }
 
@@ -349,6 +352,26 @@ pub fn get_all_similar_devices(base: &Device) -> Result<Vec<Device>> {
                     continue;
                 }
                 let dev = Device::new_cuda(ord);
+                if let Ok(dev) = dev {
+                    devices.push(dev);
+                    ord += 1;
+                } else {
+                    break;
+                }
+            }
+        }
+        Device::Vulkan(_) => {
+            let mut ord = 0;
+            let DeviceLocation::Vulkan { gpu_id: base_ord } = base.location() else {
+                candle_core::bail!("location and device do not match");
+            };
+            loop {
+                if base_ord == ord {
+                    devices.push(base.clone());
+                    ord += 1;
+                    continue;
+                }
+                let dev = Device::new_vulkan(ord);
                 if let Ok(dev) = dev {
                     devices.push(dev);
                     ord += 1;
