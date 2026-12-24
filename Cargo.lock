@@ -692,13 +692,11 @@ checksum = "ade8366b8bd5ba243f0a58f036cc0ca8a2f069cff1a2351ef1cac6b083e16fc0"
 [[package]]
 name = "candle-core"
 version = "0.11.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d11c8be87cfbaef9ebb62fb3f850d1fc8e00cc1d11d393fdbe55a4d5c2cdb325"
 dependencies = [
  "accelerate-src",
  "byteorder",
  "candle-kernels",
- "candle-metal-kernels",
+ "candle-metal-kernels 0.11.1",
  "cudarc",
  "float8",
  "gemm",
@@ -740,10 +738,22 @@ dependencies = [
 [[package]]
 name = "candle-kernels"
 version = "0.11.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8dc057aec95c3b1a0e595227cd039c1436da596f79ccc9e025ba17d070315851"
 dependencies = [
  "cudaforge",
+]
+
+[[package]]
+name = "candle-metal-kernels"
+version = "0.11.1"
+dependencies = [
+ "block2",
+ "half",
+ "objc2",
+ "objc2-foundation",
+ "objc2-metal",
+ "once_cell",
+ "thiserror 2.0.18",
+ "tracing",
 ]
 
 [[package]]
@@ -765,12 +775,10 @@ dependencies = [
 [[package]]
 name = "candle-nn"
 version = "0.11.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "437fabe77547c2447c7bdf3cc946e19db29a2832440176b419f77c80b0a9a05e"
 dependencies = [
  "accelerate-src",
  "candle-core",
- "candle-metal-kernels",
+ "candle-metal-kernels 0.11.1",
  "half",
  "intel-mkl-src",
  "libc",
@@ -4029,7 +4037,7 @@ dependencies = [
  "bytemuck_derive",
  "candle-core",
  "candle-flash-attn-v3",
- "candle-metal-kernels",
+ "candle-metal-kernels 0.11.1 (registry+https://github.com/rust-lang/crates.io-index)",
  "candle-nn",
  "cfgrammar",
  "chrono",
@@ -4171,7 +4179,7 @@ dependencies = [
 name = "mistralrs-metal-compile"
 version = "0.10.0"
 dependencies = [
- "candle-metal-kernels",
+ "candle-metal-kernels 0.11.1 (registry+https://github.com/rust-lang/crates.io-index)",
  "objc2-metal",
 ]
 
@@ -4181,7 +4189,7 @@ version = "0.10.0"
 dependencies = [
  "anyhow",
  "candle-core",
- "candle-metal-kernels",
+ "candle-metal-kernels 0.11.1 (registry+https://github.com/rust-lang/crates.io-index)",
  "cudaforge",
  "dispatch2",
  "float8",
@@ -4227,7 +4235,7 @@ dependencies = [
  "bytemuck",
  "byteorder",
  "candle-core",
- "candle-metal-kernels",
+ "candle-metal-kernels 0.11.1 (registry+https://github.com/rust-lang/crates.io-index)",
  "candle-nn",
  "cudaforge",
  "cutile",
