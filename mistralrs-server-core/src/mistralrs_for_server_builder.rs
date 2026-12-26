@@ -1347,7 +1347,18 @@ fn init_device(force_cpu: bool, seed: Option<u64>) -> Result<candle_core::Device
     } else if mistralrs_core::distributed::use_nccl() {
         Device::Cpu
     } else {
-        Device::cuda_if_available(0)?
+        // Select the GPU backend by feature gate (mirrors `best_device`):
+        // candle's `*_if_available` helpers return `Ok(Cpu)` when the backend
+        // isn't compiled in, so a vulkan-only build must cfg the CUDA arm out
+        // rather than let `cuda_if_available` silently fall back to CPU. The
+        // three arms are mutually exclusive and exhaustive.
+        #[cfg(feature = "cuda")]
+        let gpu = Device::cuda_if_available(0)?;
+        #[cfg(all(not(feature = "cuda"), feature = "vulkan"))]
+        let gpu = Device::vulkan_if_available(0)?;
+        #[cfg(all(not(feature = "cuda"), not(feature = "vulkan")))]
+        let gpu = Device::Cpu;
+        gpu
     };
 
     if let Some(seed) = seed {
