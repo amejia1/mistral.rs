@@ -1413,3 +1413,96 @@ fn test_fused_glu_matches_candle_fallback_bf16_cuda() {
         "CUDA BF16 Gelu fused vs candle fallback max_diff {max_diff} exceeds 1 BF16 ULP"
     );
 }
+
+#[test]
+fn test_vulkan_fused_glu_matches_cpu() {
+    use super::{fused_glu, GluActivationType};
+    use candle_core::{DType, Device, Tensor};
+    use std::sync::LazyLock;
+
+    static VULKAN_DEV: LazyLock<Option<Device>> = LazyLock::new(|| {
+        if std::env::var_os("MISTRALRS_VULKAN_TEST").is_none() {
+            None
+        } else {
+            Device::new_vulkan(0).ok()
+        }
+    });
+    let Some(dev) = VULKAN_DEV.as_ref() else {
+        return;
+    };
+    let cpu = Device::Cpu;
+
+    for dtype in [DType::F32, DType::BF16, DType::F16] {
+        let tol = if dtype == DType::F32 { 1e-4 } else { 2e-2 };
+        for non_contig in [false, true] {
+            let (rows, cols) = (37usize, 131usize);
+            let a_vals: Vec<f32> = (0..rows * cols)
+                .map(|i| ((i * 13 % 97) as f32 - 48.0) / 12.0)
+                .collect();
+            let b_vals: Vec<f32> = (0..rows * cols)
+                .map(|i| ((i * 29 % 89) as f32 - 44.0) / 10.0)
+                .collect();
+            let (a_cpu, b_cpu) = if non_contig {
+                (
+                    Tensor::from_vec(a_vals, (cols, rows), &cpu)
+                        .unwrap()
+                        .transpose(0, 1)
+                        .unwrap(),
+                    Tensor::from_vec(b_vals, (cols, rows), &cpu)
+                        .unwrap()
+                        .transpose(0, 1)
+                        .unwrap(),
+                )
+            } else {
+                (
+                    Tensor::from_vec(a_vals, (rows, cols), &cpu).unwrap(),
+                    Tensor::from_vec(b_vals, (rows, cols), &cpu).unwrap(),
+                )
+            };
+            let a_cpu = a_cpu.to_dtype(dtype).unwrap();
+            let b_cpu = b_cpu.to_dtype(dtype).unwrap();
+            let a_gpu = a_cpu.to_device(dev).unwrap();
+            let b_gpu = b_cpu.to_device(dev).unwrap();
+
+            for act in [
+                GluActivationType::Silu,
+                GluActivationType::Gelu,
+                GluActivationType::Relu,
+                GluActivationType::GeluErf,
+                GluActivationType::Sigmoid,
+            ] {
+                let expected = fused_glu(&a_cpu, &b_cpu, act)
+                    .unwrap()
+                    .to_dtype(DType::F32)
+                    .unwrap()
+                    .flatten_all()
+                    .unwrap()
+                    .to_vec1::<f32>()
+                    .unwrap();
+                let actual = fused_glu(&a_gpu, &b_gpu, act)
+                    .unwrap()
+                    .to_device(&cpu)
+                    .unwrap()
+                    .to_dtype(DType::F32)
+                    .unwrap()
+                    .flatten_all()
+                    .unwrap()
+                    .to_vec1::<f32>()
+                    .unwrap();
+                assert_eq!(expected.len(), actual.len());
+                for (i, (e, a)) in expected.iter().zip(actual.iter()).enumerate() {
+                    let bound = if dtype == DType::F32 {
+                        tol
+                    } else {
+                        2e-3 + tol * e.abs()
+                    };
+                    assert!(
+                        (a - e).abs() <= bound,
+                        "GLU {act:?} {dtype:?} non_contig={non_contig} mismatch at {i}: actual={a}, expected={e}, bound={bound}"
+                    );
+                }
+            }
+        }
+    }
+    dev.synchronize().unwrap();
+}

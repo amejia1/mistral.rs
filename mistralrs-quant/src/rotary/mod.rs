@@ -2,8 +2,8 @@
 mod ffi;
 
 use candle_core::{
-    backend::BackendStorage, CpuStorage, CustomOp3, Layout, Result, Shape, Storage, Tensor,
-    WithDType,
+    backend::BackendStorage, CpuStorage, CustomOp3, DType, Layout, Result, Shape, Storage, Tensor,
+    WithDType, D,
 };
 use rayon::prelude::*;
 
@@ -199,6 +199,9 @@ pub fn apply_rotary(x: &Tensor, cos: &Tensor, sin: &Tensor, is_neox: bool) -> Re
     let x = x.contiguous()?;
     let cos = cos.contiguous()?;
     let sin = sin.contiguous()?;
+    if x.device().is_vulkan() {
+        return vulkan_apply_rotary_q(&x, &cos, &sin, None, is_neox);
+    }
     x.apply_op3_no_bwd(&cos, &sin, &RotaryEmb { is_neox })
 }
 
@@ -501,6 +504,169 @@ fn cpu_apply_rotary_qk(
         || cpu_apply_rotary_q(k, cos, sin, positions, is_neox),
     );
     Ok((q_out?, k_out?))
+}
+
+/// Selects the `(b_or_1, 1, seq_len, rot_dim)` cos/sin rows for a Vulkan tensor
+/// using `index_select` (native Vulkan gather for 2D F32/F16/BF16 sources with
+/// 1D u32 ids on dim 0). All outputs remain on the GPU.
+fn vulkan_rope_cos_sin(
+    cos: &Tensor,
+    sin: &Tensor,
+    positions: Option<&Tensor>,
+    batch: usize,
+    seq_len: usize,
+    head_dim: usize,
+) -> Result<(Tensor, Tensor, usize)> {
+    if let Some(pos) = positions {
+        let (cache_rows, rot_dim) = cos.dims2()?;
+        if sin.dims2()? != (cache_rows, rot_dim) {
+            candle_core::bail!(
+                "RoPE cos/sin shape mismatch {:?} {:?}",
+                cos.shape(),
+                sin.shape()
+            );
+        }
+        if rot_dim == 0 || rot_dim * 2 > head_dim {
+            candle_core::bail!("RoPE rot dim {rot_dim} is incompatible with head dim {head_dim}");
+        }
+        if pos.dtype() != DType::U32 || pos.elem_count() != batch * seq_len {
+            candle_core::bail!(
+                "RoPE positions must be u32 with {} elements, got {:?} with {} elements",
+                batch * seq_len,
+                pos.dtype(),
+                pos.elem_count()
+            );
+        }
+        // Keep ids 1D for Vulkan index_select even when caller passes (b, t) positions.
+        let pos = pos.contiguous()?.reshape((batch * seq_len,))?;
+        let cos_g = cos
+            .contiguous()?
+            .index_select(&pos, 0)?
+            .reshape((batch, 1, seq_len, rot_dim))?;
+        let sin_g = sin
+            .contiguous()?
+            .index_select(&pos, 0)?
+            .reshape((batch, 1, seq_len, rot_dim))?;
+        return Ok((cos_g, sin_g, rot_dim));
+    }
+
+    // Unpositioned (preselected) inputs: 2D (rows, rot_dim) or 3D (batch, seq_len, rot_dim).
+    let rot_dim = match cos.dims() {
+        [rows, dim] if *rows == seq_len || *rows == batch * seq_len => *dim,
+        [cos_batch, cos_seq, dim] if *cos_batch == batch && *cos_seq == seq_len => *dim,
+        _ => candle_core::bail!("invalid RoPE cos shape {:?}", cos.shape()),
+    };
+    if sin.dims() != cos.dims() {
+        candle_core::bail!(
+            "RoPE cos/sin shape mismatch {:?} {:?}",
+            cos.shape(),
+            sin.shape()
+        );
+    }
+    if rot_dim == 0 || rot_dim * 2 > head_dim {
+        candle_core::bail!("RoPE rot dim {rot_dim} is incompatible with head dim {head_dim}");
+    }
+
+    let (cos_g, sin_g) = if cos.rank() == 2 {
+        if batch > 1 && cos.dims()[0] == batch * seq_len {
+            (
+                cos.contiguous()?.reshape((batch, 1, seq_len, rot_dim))?,
+                sin.contiguous()?.reshape((batch, 1, seq_len, rot_dim))?,
+            )
+        } else {
+            // Broadcast over batch when the table has exactly seq_len rows.
+            (
+                cos.contiguous()?
+                    .narrow(0, 0, seq_len)?
+                    .reshape((1, 1, seq_len, rot_dim))?,
+                sin.contiguous()?
+                    .narrow(0, 0, seq_len)?
+                    .reshape((1, 1, seq_len, rot_dim))?,
+            )
+        }
+    } else {
+        (
+            cos.contiguous()?
+                .narrow(1, 0, seq_len)?
+                .unsqueeze(1)?
+                .contiguous()?,
+            sin.contiguous()?
+                .narrow(1, 0, seq_len)?
+                .unsqueeze(1)?
+                .contiguous()?,
+        )
+    };
+    Ok((cos_g, sin_g, rot_dim))
+}
+
+/// GPU-resident rotary embedding for Vulkan tensors. Mirrors `cpu_apply_rotary_q`
+/// semantics (position-indexed or preselected tables, NeoX half-split or
+/// interleaved pairs, optional pass-through tail when `2 * rot_dim < head_dim`)
+/// using only Vulkan-supported ops, with no CPU round-trip.
+fn vulkan_apply_rotary_q(
+    x: &Tensor,
+    cos: &Tensor,
+    sin: &Tensor,
+    positions: Option<&Tensor>,
+    is_neox: bool,
+) -> Result<Tensor> {
+    if x.dtype() != cos.dtype() || x.dtype() != sin.dtype() {
+        candle_core::bail!(
+            "unsupported Vulkan RoPE dtype {:?} {:?} {:?}",
+            x.dtype(),
+            cos.dtype(),
+            sin.dtype()
+        );
+    }
+    if !matches!(x.dtype(), DType::F32 | DType::F16 | DType::BF16) {
+        candle_core::bail!("unsupported Vulkan RoPE dtype {:?}", x.dtype());
+    }
+    let (batch, heads, seq_len, head_dim) = x.dims4()?;
+    let (cos_g, sin_g, rot_dim) =
+        vulkan_rope_cos_sin(cos, sin, positions, batch, seq_len, head_dim)?;
+
+    let x = x.contiguous()?;
+    if is_neox {
+        let x1 = x.narrow(D::Minus1, 0, rot_dim)?.contiguous()?;
+        let x2 = x.narrow(D::Minus1, rot_dim, rot_dim)?.contiguous()?;
+        let y1 = x1
+            .broadcast_mul(&cos_g)?
+            .broadcast_sub(&x2.broadcast_mul(&sin_g)?)?;
+        let y2 = x1
+            .broadcast_mul(&sin_g)?
+            .broadcast_add(&x2.broadcast_mul(&cos_g)?)?;
+        let mut out = Tensor::cat(&[&y1, &y2], D::Minus1)?;
+        if 2 * rot_dim < head_dim {
+            let tail = x
+                .narrow(D::Minus1, 2 * rot_dim, head_dim - 2 * rot_dim)?
+                .contiguous()?;
+            out = Tensor::cat(&[&out, &tail], D::Minus1)?;
+        }
+        Ok(out)
+    } else {
+        let pairs = head_dim / 2;
+        let xr = x.reshape((batch, heads, seq_len, pairs, 2))?;
+        let x0_all = xr.narrow(4, 0, 1)?.squeeze(4)?.contiguous()?;
+        let x1_all = xr.narrow(4, 1, 1)?.squeeze(4)?.contiguous()?;
+        let x0 = x0_all.narrow(D::Minus1, 0, rot_dim)?.contiguous()?;
+        let x1 = x1_all.narrow(D::Minus1, 0, rot_dim)?.contiguous()?;
+        let y0 = x0
+            .broadcast_mul(&cos_g)?
+            .broadcast_sub(&x1.broadcast_mul(&sin_g)?)?;
+        let y1 = x0
+            .broadcast_mul(&sin_g)?
+            .broadcast_add(&x1.broadcast_mul(&cos_g)?)?;
+        let y0 = y0.unsqueeze(4)?;
+        let y1 = y1.unsqueeze(4)?;
+        let mut out = Tensor::cat(&[&y0, &y1], 4)?.reshape((batch, heads, seq_len, rot_dim * 2))?;
+        if 2 * rot_dim < head_dim {
+            let tail = x
+                .narrow(D::Minus1, 2 * rot_dim, head_dim - 2 * rot_dim)?
+                .contiguous()?;
+            out = Tensor::cat(&[&out, &tail], D::Minus1)?;
+        }
+        Ok(out)
+    }
 }
 
 #[cfg(feature = "cuda")]
@@ -835,6 +1001,9 @@ fn apply_rotary_q_inner(
     if q.device().is_metal() {
         return metal_apply_rotary_q(q, cos, sin, positions, is_neox);
     }
+    if q.device().is_vulkan() {
+        return vulkan_apply_rotary_q(q, cos, sin, positions, is_neox);
+    }
     cpu_apply_rotary_q(q, cos, sin, positions, is_neox)
 }
 
@@ -877,6 +1046,12 @@ fn apply_rotary_qk_inner(
     #[cfg(feature = "metal")]
     if q.device().is_metal() {
         return metal_apply_rotary_qk(q, k, cos, sin, positions, is_neox);
+    }
+    if q.device().is_vulkan() {
+        check_qk_shape(q, k)?;
+        let q_out = vulkan_apply_rotary_q(q, cos, sin, positions, is_neox)?;
+        let k_out = vulkan_apply_rotary_q(k, cos, sin, positions, is_neox)?;
+        return Ok((q_out, k_out));
     }
     cpu_apply_rotary_qk(q, k, cos, sin, positions, is_neox)
 }
@@ -1405,4 +1580,223 @@ pub fn apply_rotary_inplace_q_positions(
     _is_neox: bool,
 ) -> candle_core::Result<()> {
     candle_core::bail!("apply_rotary is only supported for cuda");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{apply_rotary, apply_rotary_q, apply_rotary_q_preselected, apply_rotary_qk};
+    use candle_core::{DType, Device, Tensor};
+    use std::sync::LazyLock;
+
+    static VULKAN_DEV: LazyLock<Option<Device>> = LazyLock::new(|| {
+        if std::env::var_os("MISTRALRS_VULKAN_TEST").is_none() {
+            None
+        } else {
+            Device::new_vulkan(0).ok()
+        }
+    });
+
+    fn check_close(actual: &[f32], expected: &[f32], tol: f32, label: &str) {
+        assert_eq!(actual.len(), expected.len(), "{label}: length mismatch");
+        for (i, (a, e)) in actual.iter().zip(expected.iter()).enumerate() {
+            assert!(
+                (a - e).abs() <= tol,
+                "{label} mismatch at {i}: actual={a}, expected={e}, tol={tol}"
+            );
+        }
+    }
+
+    fn to_f32_vec(t: &Tensor) -> Vec<f32> {
+        t.to_dtype(DType::F32)
+            .unwrap()
+            .flatten_all()
+            .unwrap()
+            .to_vec1::<f32>()
+            .unwrap()
+    }
+
+    #[test]
+    fn test_vulkan_rotary_matches_cpu() {
+        let Some(dev) = VULKAN_DEV.as_ref() else {
+            return;
+        };
+        let cpu = Device::Cpu;
+        let head_dim = 128usize;
+        let max_seq = 256usize;
+        let vals = |n: usize, seed: usize| -> Vec<f32> {
+            (0..n)
+                .map(|i| (((i * 37 + seed * 101) % 211) as f32 - 105.0) / 105.0)
+                .collect()
+        };
+
+        for dtype in [DType::F32, DType::BF16, DType::F16] {
+            let tol = if dtype == DType::F32 { 1e-4 } else { 2e-2 };
+
+            // Positioned cases: (b, t, positions, 2d_positions_shape).
+            let positioned_cases: [(usize, usize, Vec<u32>, bool); 3] = [
+                (2, 16, (0..16u32).chain(50..66u32).collect(), true),
+                (1, 1, vec![137], false),
+                (2, 3, vec![7, 211, 0, 129, 33, 64], true),
+            ];
+            for rot_dim in [64usize, 32] {
+                let cos_cpu =
+                    Tensor::from_vec(vals(max_seq * rot_dim, 1), (max_seq, rot_dim), &cpu)
+                        .unwrap()
+                        .to_dtype(dtype)
+                        .unwrap();
+                let sin_cpu =
+                    Tensor::from_vec(vals(max_seq * rot_dim, 2), (max_seq, rot_dim), &cpu)
+                        .unwrap()
+                        .to_dtype(dtype)
+                        .unwrap();
+                let cos_gpu = cos_cpu.to_device(dev).unwrap();
+                let sin_gpu = sin_cpu.to_device(dev).unwrap();
+
+                for is_neox in [true, false] {
+                    for (b, t, pos_vec, shape_2d) in &positioned_cases {
+                        let b = *b;
+                        let t = *t;
+                        let pos_vec = pos_vec.clone();
+                        let q_cpu = Tensor::from_vec(
+                            vals(b * 4 * t * head_dim, 3),
+                            (b, 4, t, head_dim),
+                            &cpu,
+                        )
+                        .unwrap()
+                        .to_dtype(dtype)
+                        .unwrap();
+                        let k_cpu = Tensor::from_vec(
+                            vals(b * 2 * t * head_dim, 4),
+                            (b, 2, t, head_dim),
+                            &cpu,
+                        )
+                        .unwrap()
+                        .to_dtype(dtype)
+                        .unwrap();
+                        let pos_cpu = if *shape_2d {
+                            Tensor::from_vec(pos_vec, (b, t), &cpu).unwrap()
+                        } else {
+                            Tensor::from_vec(pos_vec, (b * t,), &cpu).unwrap()
+                        };
+
+                        let (eq, ek) =
+                            apply_rotary_qk(&q_cpu, &k_cpu, &cos_cpu, &sin_cpu, &pos_cpu, is_neox)
+                                .unwrap();
+                        let (aq, ak) = apply_rotary_qk(
+                            &q_cpu.to_device(dev).unwrap(),
+                            &k_cpu.to_device(dev).unwrap(),
+                            &cos_gpu,
+                            &sin_gpu,
+                            &pos_cpu.to_device(dev).unwrap(),
+                            is_neox,
+                        )
+                        .unwrap();
+                        let aq = aq.to_device(&cpu).unwrap();
+                        let ak = ak.to_device(&cpu).unwrap();
+                        assert_eq!(aq.dims(), eq.dims());
+                        assert_eq!(ak.dims(), ek.dims());
+                        assert_eq!(aq.dtype(), dtype);
+                        check_close(
+                            &to_f32_vec(&aq),
+                            &to_f32_vec(&eq),
+                            tol,
+                            &format!("q {dtype:?} neox={is_neox} r={rot_dim} b={b} t={t}"),
+                        );
+                        check_close(
+                            &to_f32_vec(&ak),
+                            &to_f32_vec(&ek),
+                            tol,
+                            &format!("k {dtype:?} neox={is_neox} r={rot_dim} b={b} t={t}"),
+                        );
+
+                        let eq_single =
+                            apply_rotary_q(&q_cpu, &cos_cpu, &sin_cpu, &pos_cpu, is_neox).unwrap();
+                        let aq_single = apply_rotary_q(
+                            &q_cpu.to_device(dev).unwrap(),
+                            &cos_gpu,
+                            &sin_gpu,
+                            &pos_cpu.to_device(dev).unwrap(),
+                            is_neox,
+                        )
+                        .unwrap()
+                        .to_device(&cpu)
+                        .unwrap();
+                        check_close(
+                            &to_f32_vec(&aq_single),
+                            &to_f32_vec(&eq_single),
+                            tol,
+                            "apply_rotary_q",
+                        );
+                    }
+
+                    // Preselected (positions = None): 2D seq_len rows, 3D (b,t,d), 2D (b*t) rows.
+                    let b = 2usize;
+                    let t = 7usize;
+                    let q_cpu =
+                        Tensor::from_vec(vals(b * 4 * t * head_dim, 5), (b, 4, t, head_dim), &cpu)
+                            .unwrap()
+                            .to_dtype(dtype)
+                            .unwrap();
+                    let q_gpu = q_cpu.to_device(dev).unwrap();
+                    for table_mode in 0..3 {
+                        let (cos_sel, sin_sel) = match table_mode {
+                            0 => (
+                                cos_cpu.narrow(0, 0, t).unwrap(),
+                                sin_cpu.narrow(0, 0, t).unwrap(),
+                            ),
+                            1 => (
+                                cos_cpu
+                                    .narrow(0, 10, b * t)
+                                    .unwrap()
+                                    .reshape((b, t, rot_dim))
+                                    .unwrap(),
+                                sin_cpu
+                                    .narrow(0, 10, b * t)
+                                    .unwrap()
+                                    .reshape((b, t, rot_dim))
+                                    .unwrap(),
+                            ),
+                            _ => (
+                                cos_cpu.narrow(0, 0, b * t).unwrap(),
+                                sin_cpu.narrow(0, 0, b * t).unwrap(),
+                            ),
+                        };
+                        let e = apply_rotary_q_preselected(&q_cpu, &cos_sel, &sin_sel, is_neox)
+                            .unwrap();
+                        let a = apply_rotary_q_preselected(
+                            &q_gpu,
+                            &cos_sel.to_device(dev).unwrap(),
+                            &sin_sel.to_device(dev).unwrap(),
+                            is_neox,
+                        )
+                        .unwrap()
+                        .to_device(&cpu)
+                        .unwrap();
+                        assert_eq!(a.dims(), e.dims());
+                        check_close(
+                            &to_f32_vec(&a),
+                            &to_f32_vec(&e),
+                            tol,
+                            &format!("preselected mode={table_mode} neox={is_neox} {dtype:?}"),
+                        );
+                    }
+
+                    let cos_t = cos_cpu.narrow(0, 0, t).unwrap();
+                    let sin_t = sin_cpu.narrow(0, 0, t).unwrap();
+                    let e = apply_rotary(&q_cpu, &cos_t, &sin_t, is_neox).unwrap();
+                    let a = apply_rotary(
+                        &q_gpu,
+                        &cos_t.to_device(dev).unwrap(),
+                        &sin_t.to_device(dev).unwrap(),
+                        is_neox,
+                    )
+                    .unwrap()
+                    .to_device(&cpu)
+                    .unwrap();
+                    check_close(&to_f32_vec(&a), &to_f32_vec(&e), tol, "apply_rotary");
+                }
+            }
+        }
+        dev.synchronize().unwrap();
+    }
 }

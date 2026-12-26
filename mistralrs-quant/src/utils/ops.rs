@@ -2840,6 +2840,35 @@ pub fn fused_glu(a: &Tensor, b: &Tensor, activation: GluActivationType) -> Resul
         return a.apply_op2_no_bwd(b, &FusedGlu(activation));
     }
 
+    // `FusedGlu` has no Vulkan custom kernel, but every constituent activation
+    // has a native Vulkan unary kernel. Compose activation(a) * b with ordinary
+    // Vulkan-resident tensor ops instead of round-tripping through the CPU.
+    if a.device().is_vulkan() {
+        if !matches!(a.dtype(), DType::F16 | DType::BF16 | DType::F32) {
+            candle_core::bail!("fused_glu: unsupported Vulkan dtype {:?}", a.dtype());
+        }
+        let a_act = match activation {
+            GluActivationType::Silu => a.silu()?,
+            GluActivationType::Gelu => a.gelu()?,
+            GluActivationType::Relu => a.relu()?,
+            GluActivationType::GeluErf => a.gelu_erf()?,
+            // sigmoid(x) = 1 / (1 + exp(-x)) using core unary/affine Vulkan kernels
+            // (candle_nn::ops::sigmoid's CustomOp is gated on candle-nn/vulkan).
+            // Evaluate in F32 so exp/affine/recip don't compound BF16/F16 roundings.
+            GluActivationType::Sigmoid => {
+                let sig = a
+                    .to_dtype(DType::F32)?
+                    .neg()?
+                    .exp()?
+                    .affine(1.0, 1.0)?
+                    .recip()?
+                    .to_dtype(a.dtype())?;
+                return sig.mul(&b.contiguous()?);
+            }
+        };
+        return a_act.mul(&b.contiguous()?);
+    }
+
     let a = a.contiguous()?;
     let b = b.contiguous()?;
 
