@@ -222,18 +222,18 @@ mistralrs-macros = { path = "mistralrs-macros", version = "0.10.0" }
 mistralrs-code-exec = { path = "mistralrs-code-exec", version = "0.10.0" }
 mistralrs-sandbox = { path = "mistralrs-sandbox", version = "0.10.0" }
 
-# Experimental (vulkan-experiment branch, local only — never a PR): swap the
-# crates.io candle crates to the local vulkan checkout so mistral.rs builds
-# against the candle Vulkan support under test. `[patch.crates-io]` rewrites
-# every candle-core/candle-nn dependency in the graph (including transitive
-# ones from candle-flash-attn-v3/candle-metal-kernels) onto the local
-# checkout, avoiding two conflicting candle-core copies. candle-vulkan-kernels
-# needs no entry: the patched candle-core resolves it through the candle
-# workspace's own path deps. Drop this once candle's vulkan PRs merge upstream
-# (it then becomes a version bump). See plan §5 P1.1.
+# Experimental (vulkan-experiment branch, never a PR): patch the crates.io
+# candle crates to a pinned git revision of amejia1/candle carrying the Vulkan
+# support under test. `[patch.crates-io]` rewrites every candle-core/candle-nn
+# dependency in the graph (including transitive ones from
+# candle-flash-attn-v3/candle-metal-kernels) onto the single git revision,
+# avoiding conflicting candle-core copies and recording the exact commit in
+# Cargo.lock. candle-vulkan-kernels needs no entry: Cargo unifies it onto the
+# same git revision. Drop this once candle's vulkan PRs merge upstream (it
+# then becomes a version bump). See plan §5 P1.1.
 [patch.crates-io]
-candle-core = { git = "https://github.com/amejia1/candle.git", rev = "a9f0e1ecf8b46ebce455bf5f171f5bd033fef0a8" }
-candle-nn = { git = "https://github.com/amejia1/candle.git", rev = "a9f0e1ecf8b46ebce455bf5f171f5bd033fef0a8" }
+candle-core = { git = "https://github.com/amejia1/candle.git", rev = "7223635a4eaa30a4f97c8265df377b80ead914d1" }
+candle-nn = { git = "https://github.com/amejia1/candle.git", rev = "7223635a4eaa30a4f97c8265df377b80ead914d1" }
 # The gpu-allocator fork used by candle's vulkan stack calls ash's pnext
 # `push` helper, which only exists on this ash git rev. candle's own workspace
 # pins ash via its [patch.crates-io], but patches are workspace-scoped and do
