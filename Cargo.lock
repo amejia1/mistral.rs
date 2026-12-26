@@ -700,13 +700,13 @@ checksum = "ade8366b8bd5ba243f0a58f036cc0ca8a2f069cff1a2351ef1cac6b083e16fc0"
 [[package]]
 name = "candle-core"
 version = "0.11.1"
-source = "git+https://github.com/amejia1/candle.git?rev=7223635a4eaa30a4f97c8265df377b80ead914d1#7223635a4eaa30a4f97c8265df377b80ead914d1"
+source = "git+https://github.com/amejia1/candle.git?rev=d2b998ae2d5701dcb3ba3968c077156e5259a752#d2b998ae2d5701dcb3ba3968c077156e5259a752"
 dependencies = [
  "accelerate-src",
  "ash",
  "byteorder",
  "candle-kernels",
- "candle-metal-kernels 0.11.1 (git+https://github.com/amejia1/candle.git?rev=7223635a4eaa30a4f97c8265df377b80ead914d1)",
+ "candle-metal-kernels 0.11.1 (git+https://github.com/amejia1/candle.git?rev=d2b998ae2d5701dcb3ba3968c077156e5259a752)",
  "candle-vulkan-kernels",
  "cudarc",
  "float8",
@@ -751,7 +751,7 @@ dependencies = [
 [[package]]
 name = "candle-kernels"
 version = "0.11.1"
-source = "git+https://github.com/amejia1/candle.git?rev=7223635a4eaa30a4f97c8265df377b80ead914d1#7223635a4eaa30a4f97c8265df377b80ead914d1"
+source = "git+https://github.com/amejia1/candle.git?rev=d2b998ae2d5701dcb3ba3968c077156e5259a752#d2b998ae2d5701dcb3ba3968c077156e5259a752"
 dependencies = [
  "cudaforge",
 ]
@@ -775,7 +775,7 @@ dependencies = [
 [[package]]
 name = "candle-metal-kernels"
 version = "0.11.1"
-source = "git+https://github.com/amejia1/candle.git?rev=7223635a4eaa30a4f97c8265df377b80ead914d1#7223635a4eaa30a4f97c8265df377b80ead914d1"
+source = "git+https://github.com/amejia1/candle.git?rev=d2b998ae2d5701dcb3ba3968c077156e5259a752#d2b998ae2d5701dcb3ba3968c077156e5259a752"
 dependencies = [
  "block2",
  "half",
@@ -790,11 +790,11 @@ dependencies = [
 [[package]]
 name = "candle-nn"
 version = "0.11.1"
-source = "git+https://github.com/amejia1/candle.git?rev=7223635a4eaa30a4f97c8265df377b80ead914d1#7223635a4eaa30a4f97c8265df377b80ead914d1"
+source = "git+https://github.com/amejia1/candle.git?rev=d2b998ae2d5701dcb3ba3968c077156e5259a752#d2b998ae2d5701dcb3ba3968c077156e5259a752"
 dependencies = [
  "accelerate-src",
  "candle-core",
- "candle-metal-kernels 0.11.1 (git+https://github.com/amejia1/candle.git?rev=7223635a4eaa30a4f97c8265df377b80ead914d1)",
+ "candle-metal-kernels 0.11.1 (git+https://github.com/amejia1/candle.git?rev=d2b998ae2d5701dcb3ba3968c077156e5259a752)",
  "half",
  "intel-mkl-src",
  "libc",
@@ -809,7 +809,7 @@ dependencies = [
 [[package]]
 name = "candle-vulkan-kernels"
 version = "0.11.1"
-source = "git+https://github.com/amejia1/candle.git?rev=7223635a4eaa30a4f97c8265df377b80ead914d1#7223635a4eaa30a4f97c8265df377b80ead914d1"
+source = "git+https://github.com/amejia1/candle.git?rev=d2b998ae2d5701dcb3ba3968c077156e5259a752#d2b998ae2d5701dcb3ba3968c077156e5259a752"
 dependencies = [
  "ash",
  "bytemuck",
