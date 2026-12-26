@@ -232,8 +232,8 @@ mistralrs-sandbox = { path = "mistralrs-sandbox", version = "0.10.0" }
 # workspace's own path deps. Drop this once candle's vulkan PRs merge upstream
 # (it then becomes a version bump). See plan §5 P1.1.
 [patch.crates-io]
-candle-core = { path = "../candle/candle-core" }
-candle-nn = { path = "../candle/candle-nn" }
+candle-core = { git = "https://github.com/amejia1/candle.git", rev = "a9f0e1ecf8b46ebce455bf5f171f5bd033fef0a8" }
+candle-nn = { git = "https://github.com/amejia1/candle.git", rev = "a9f0e1ecf8b46ebce455bf5f171f5bd033fef0a8" }
 # The gpu-allocator fork used by candle's vulkan stack calls ash's pnext
 # `push` helper, which only exists on this ash git rev. candle's own workspace
 # pins ash via its [patch.crates-io], but patches are workspace-scoped and do

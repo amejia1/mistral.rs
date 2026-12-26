@@ -700,12 +700,13 @@ checksum = "ade8366b8bd5ba243f0a58f036cc0ca8a2f069cff1a2351ef1cac6b083e16fc0"
 [[package]]
 name = "candle-core"
 version = "0.11.1"
+source = "git+https://github.com/amejia1/candle.git?rev=a9f0e1ecf8b46ebce455bf5f171f5bd033fef0a8#a9f0e1ecf8b46ebce455bf5f171f5bd033fef0a8"
 dependencies = [
  "accelerate-src",
  "ash",
  "byteorder",
  "candle-kernels",
- "candle-metal-kernels 0.11.1",
+ "candle-metal-kernels 0.11.1 (git+https://github.com/amejia1/candle.git?rev=a9f0e1ecf8b46ebce455bf5f171f5bd033fef0a8)",
  "candle-vulkan-kernels",
  "cudarc",
  "float8",
@@ -750,22 +751,9 @@ dependencies = [
 [[package]]
 name = "candle-kernels"
 version = "0.11.1"
+source = "git+https://github.com/amejia1/candle.git?rev=a9f0e1ecf8b46ebce455bf5f171f5bd033fef0a8#a9f0e1ecf8b46ebce455bf5f171f5bd033fef0a8"
 dependencies = [
  "cudaforge",
-]
-
-[[package]]
-name = "candle-metal-kernels"
-version = "0.11.1"
-dependencies = [
- "block2",
- "half",
- "objc2",
- "objc2-foundation",
- "objc2-metal",
- "once_cell",
- "thiserror 2.0.18",
- "tracing",
 ]
 
 [[package]]
@@ -785,12 +773,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "candle-metal-kernels"
+version = "0.11.1"
+source = "git+https://github.com/amejia1/candle.git?rev=a9f0e1ecf8b46ebce455bf5f171f5bd033fef0a8#a9f0e1ecf8b46ebce455bf5f171f5bd033fef0a8"
+dependencies = [
+ "block2",
+ "half",
+ "objc2",
+ "objc2-foundation",
+ "objc2-metal",
+ "once_cell",
+ "thiserror 2.0.18",
+ "tracing",
+]
+
+[[package]]
 name = "candle-nn"
 version = "0.11.1"
+source = "git+https://github.com/amejia1/candle.git?rev=a9f0e1ecf8b46ebce455bf5f171f5bd033fef0a8#a9f0e1ecf8b46ebce455bf5f171f5bd033fef0a8"
 dependencies = [
  "accelerate-src",
  "candle-core",
- "candle-metal-kernels 0.11.1",
+ "candle-metal-kernels 0.11.1 (git+https://github.com/amejia1/candle.git?rev=a9f0e1ecf8b46ebce455bf5f171f5bd033fef0a8)",
  "half",
  "intel-mkl-src",
  "libc",
@@ -805,6 +809,7 @@ dependencies = [
 [[package]]
 name = "candle-vulkan-kernels"
 version = "0.11.1"
+source = "git+https://github.com/amejia1/candle.git?rev=a9f0e1ecf8b46ebce455bf5f171f5bd033fef0a8#a9f0e1ecf8b46ebce455bf5f171f5bd033fef0a8"
 dependencies = [
  "ash",
  "bytemuck",
