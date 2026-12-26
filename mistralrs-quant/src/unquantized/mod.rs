@@ -95,6 +95,23 @@ impl UnquantLinear {
     }
 }
 
+/// 2D fast-path matmul for Vulkan: flattens `a`'s leading batch dims and
+/// multiplies against `w` directly without `broadcast_left`.
+///
+/// `w.broadcast_left(...)` gives `w` a stride-0 outer batch stride, which
+/// candle's Vulkan matmul layout check treats as non-standard/non-transposed
+/// and materializes a full copy of the weight matrix on every call. A 2D
+/// contiguous `w.t()` matches the native transposed GEMM layout directly.
+fn vulkan_matmul_unquant(w: &Tensor, a: &Tensor) -> Result<Tensor> {
+    let k = w.dim(D::Minus1)?;
+    let n = w.dim(D::Minus2)?;
+    let a_2d = a.contiguous()?.reshape(((), k))?;
+    let out = a_2d.matmul(&w.t()?)?;
+    let mut out_dims: Vec<usize> = a.dims().to_vec();
+    *out_dims.last_mut().unwrap() = n;
+    out.reshape(out_dims)
+}
+
 impl QuantMethod for UnquantLinear {
     #[cfg(feature = "metal")]
     fn prepare_metal_kernels(&self, _activation_dtype: DType) -> Result<()> {
@@ -212,7 +229,7 @@ impl QuantMethod for UnquantLinear {
                     matmul_result.broadcast_add(&b)
                 }
                 DeviceLocation::Vulkan { .. } => {
-                    let matmul_result = a.matmul(&w.t()?)?;
+                    let matmul_result = vulkan_matmul_unquant(&self.w, a)?;
                     matmul_result.broadcast_add(&b)
                 }
                 DeviceLocation::Cpu => {
@@ -251,7 +268,7 @@ impl QuantMethod for UnquantLinear {
                     }
                 }
                 DeviceLocation::Metal { .. } => a.matmul(&w.t()?),
-                DeviceLocation::Vulkan { .. } => a.matmul(&w.t()?),
+                DeviceLocation::Vulkan { .. } => vulkan_matmul_unquant(&self.w, a),
                 DeviceLocation::Cpu => {
                     #[cfg(feature = "accelerate")]
                     {
